@@ -732,6 +732,15 @@ export function useDescendantSubagentShells(
 const NO_SUBAGENTS_ATOM = Atom.make(false);
 const NO_FAMILY_MOUNT_ATOM = Atom.make(null);
 
+/** Keeps a listed root's subagent family merged while its sidebar row is mounted. */
+export function useSubagentThreadFamily(ref: ScopedThreadRef | null, enabled = true): void {
+  useAtomMount(
+    ref === null || !enabled
+      ? NO_FAMILY_MOUNT_ATOM
+      : threadFamilies.mountAtom(ref.environmentId, ref.threadId, "subagents"),
+  );
+}
+
 const threadNeedsFamilyAtomFamily = Atom.family((key: string) => {
   const ref = parseThreadKey(key);
   return Atom.make((get) =>

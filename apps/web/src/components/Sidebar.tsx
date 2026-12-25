@@ -15,6 +15,13 @@ import {
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
+import {
+  buildSidebarChildThreadMap,
+  MAX_COLLAPSED_SUBAGENT_TREES,
+  SIDEBAR_SUBAGENT_TREE_COLLAPSED_KEY,
+  SidebarSubagentTree,
+  sidebarSubagentPathKeys,
+} from "./sidebar/SidebarSubagentTree";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
@@ -993,6 +1000,8 @@ function checkThreadOperations(
 }
 
 const SIDEBAR_DRAG_DISTANCE = 6;
+const NO_COLLAPSED_SUBAGENT_TREES: ReadonlyArray<string> = [];
+const COLLAPSED_SUBAGENT_TREES_SCHEMA = Schema.Array(Schema.String);
 
 // dnd-kit's 20% edge zone at full speed runs the list away while the pointer rests near the bottom.
 const SIDEBAR_AUTO_SCROLL: AutoScrollOptions = { threshold: { x: 0, y: 0.05 }, acceleration: 3 };
@@ -1027,6 +1036,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectIconFallbacksByKey,
   } = useSidebarLookups(excludedEnvironmentIds);
   const delegatedUnderParent = useDelegatedUnderParent();
+  const [collapsedSubagentTreeKeys, setCollapsedSubagentTreeKeys] = useLocalStorage(
+    SIDEBAR_SUBAGENT_TREE_COLLAPSED_KEY,
+    NO_COLLAPSED_SUBAGENT_TREES,
+    COLLAPSED_SUBAGENT_TREES_SCHEMA,
+  );
+  const [expandedSettledSubagentKeys, setExpandedSettledSubagentKeys] = useState<
+    ReadonlyArray<string>
+  >(() => []);
+  const toggleSubagentTree = useStableCallback((key: string) => {
+    setCollapsedSubagentTreeKeys((current) =>
+      current.includes(key)
+        ? current.filter((candidate) => candidate !== key)
+        : [...current, key].slice(-MAX_COLLAPSED_SUBAGENT_TREES),
+    );
+  });
+  const toggleSettledSubagentGroup = useStableCallback((key: string) => {
+    setExpandedSettledSubagentKeys((current) =>
+      current.includes(key) ? current.filter((candidate) => candidate !== key) : [...current, key],
+    );
+  });
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const composerRef = useComposerHandleContext();
@@ -1238,6 +1267,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     excludedEnvironmentIds.size === 0
       ? allThreads
       : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
+  const subagentChildrenByParent = buildSidebarChildThreadMap(threads);
+  const activeSubagentPathKeys = sidebarSubagentPathKeys(threads, routeThreadRef);
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -4067,6 +4098,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const isCard =
                         section === "active" || section === "pinned" || section === "working";
                       const outline = outlines.get(threadKey);
+                      const childThreads = subagentChildrenByParent.get(threadKey);
+                      const hasChildThreads = childThreads !== undefined && childThreads.length > 0;
+                      const subagentTreeExpanded =
+                        hasChildThreads &&
+                        (!collapsedSubagentTreeKeys.includes(threadKey) ||
+                          activeSubagentPathKeys.has(threadKey));
                       const rowVariant = outline
                         ? "outline"
                         : folderRow
@@ -4141,6 +4178,33 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           isActive={routeRowThreadKey === threadKey}
                           revealRef={routeRowThreadKey === threadKey ? revealActiveRow : undefined}
                           isRouteThread={routeThreadKey === threadKey}
+                          childTree={
+                            hasChildThreads
+                              ? {
+                                  count: childThreads.length,
+                                  expanded: subagentTreeExpanded,
+                                  onToggle: () => toggleSubagentTree(threadKey),
+                                }
+                              : undefined
+                          }
+                          nestedChildren={
+                            hasChildThreads && subagentTreeExpanded ? (
+                              <SidebarSubagentTree
+                                parentKey={threadKey}
+                                items={childThreads}
+                                childrenByParent={subagentChildrenByParent}
+                                activeThreadKey={routeThreadKey}
+                                activePathKeys={activeSubagentPathKeys}
+                                collapsedKeys={collapsedSubagentTreeKeys}
+                                expandedSettledKeys={expandedSettledSubagentKeys}
+                                onToggleCollapsed={toggleSubagentTree}
+                                onToggleSettled={toggleSettledSubagentGroup}
+                                onOpenThread={navigateToThread}
+                                providerEntriesByEnvironment={providerEntriesByEnvironment}
+                                environmentLabelById={environmentLabelById}
+                              />
+                            ) : undefined
+                          }
                           readOpensPullRequestsInRightPanel={readOpensPullRequestsInRightPanel}
                           jumpLabel={showJumpHints ? (jumpLabelByKey.get(threadKey) ?? null) : null}
                           environmentLabel={environmentLabelById.get(thread.environmentId) ?? null}

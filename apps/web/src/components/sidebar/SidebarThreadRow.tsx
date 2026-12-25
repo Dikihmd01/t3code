@@ -45,6 +45,7 @@ import {
   ArrowRightLeftIcon,
   BotIcon,
   CheckIcon,
+  ChevronDownIcon,
   CircleAlertIcon,
   CircleCheckIcon,
   CircleDashedIcon,
@@ -52,6 +53,7 @@ import {
   ClockIcon,
   FolderGit2Icon,
   GitBranchIcon,
+  GitForkIcon,
   PinIcon,
   PinOffIcon,
   SquarePenIcon,
@@ -141,7 +143,7 @@ import {
   snoozeWakeLabel,
   type SnoozePreset,
 } from "../Sidebar.snooze";
-import { useQuietThreadShell } from "../../state/entities";
+import { useQuietThreadShell, useSubagentThreadFamily } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
@@ -875,6 +877,12 @@ export function ThreadTopStatusLabel(props: {
   );
 }
 
+export interface SidebarChildTreeControl {
+  readonly count: number;
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+}
+
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   // "folder" is a one-line row inside a boring sidebar project folder;
@@ -893,6 +901,10 @@ type SidebarThreadRowProps = {
   groupTint?: ProjectIconColor | undefined;
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
+  /** Child threads this row owns; a non-zero count shows the tree toggle. */
+  childTree?: SidebarChildTreeControl | undefined;
+  /** The row's nested subagent tree, drawn after the row surface in the same list item. */
+  nestedChildren?: ReactNode | undefined;
   /** Read by the list motion, which fades a row that moves into or out of Working. */
   section?: SidebarSection | undefined;
   variantAction: SidebarSweepAction;
@@ -1045,6 +1057,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const threadKey = scopedThreadKey(threadRef);
+  useSubagentThreadFamily(threadRef, !props.preview);
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const canTriageThread = !useEnvironmentScopeDenied(
     thread.environmentId,
@@ -1619,6 +1632,30 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       providerEntryByInstanceId={props.providerEntryByInstanceId}
     />
   );
+  const childTreeToggle = props.childTree ? (
+    <button
+      type="button"
+      aria-label={gt`Subagents`}
+      aria-expanded={props.childTree.expanded}
+      className="inline-flex h-5 shrink-0 cursor-pointer items-center gap-0.5 rounded px-1 text-secondary-label text-xs tabular-nums hover:bg-sidebar-row-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        props.childTree?.onToggle();
+      }}
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      <GitForkIcon aria-hidden className="size-3 shrink-0" />
+      <span>{props.childTree.count}</span>
+      <ChevronDownIcon
+        aria-hidden
+        className={cn(
+          "size-3 shrink-0 transition-transform",
+          !props.childTree.expanded && "-rotate-90",
+        )}
+      />
+    </button>
+  ) : null;
   const activityTime = <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />;
   const runningSubagents = thread.runningSubagentCount ?? 0;
   const subagentsLabel = gt`${plural(
@@ -2023,6 +2060,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 <T>Regenerating title</T>
               </span>
             ) : null}
+            {childTreeToggle}
             {sortable?.isDragging ? (
               dragDestination
             ) : (
@@ -2167,6 +2205,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </div>
           {multiline ? metaLine : null}
         </ThreadHoverCardTrigger>
+        {props.nestedChildren}
       </li>
     );
   }
@@ -2241,6 +2280,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {pinIndicator}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
+              {childTreeToggle}
             </div>
             {sortable?.isDragging ? (
               dragDestination
@@ -2357,6 +2397,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {metaLine}
         </div>
       </ThreadHoverCardTrigger>
+      {props.nestedChildren}
     </li>
   );
 });
